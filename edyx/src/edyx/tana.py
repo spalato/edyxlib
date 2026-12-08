@@ -75,6 +75,11 @@ def itos_calibration(wl, itos, ref=None, **find_peaks_kw):
     wl = np.asarray(wl, dtype=float)
     itos = np.asarray(itos, dtype=float)
     wl_ref, spec_ref = load_itos_spectrum() if ref is None else ref
+    # regrid wl_ref on the same spacing as wl
+    dwl = wl[1]-wl[0]
+    wl_ref_ = np.arange(wl_ref[0], wl_ref[-1]+dwl, dwl)
+    spec_ref = np.interp(wl_ref_, wl_ref, spec_ref)
+    wl_ref = wl_ref_
     lo, hi = max(wl.min(), wl_ref.min()), min(wl.max(), wl_ref.max())
     m, r = between(wl, lo, hi), between(wl_ref, lo, hi)
     observed = wl[m][find_peaks(itos[m], **find_peaks_kw)[0]]
