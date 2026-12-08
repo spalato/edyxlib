@@ -457,7 +457,7 @@ def save_txt(fname, delays, wl, trace):
     trace = np.ma.filled(np.ma.asarray(trace, dtype=float), np.nan).T  # masked -> NaN
     np.savetxt(fname, pack_trace(wl, delays, trace), fmt="%.06g")
 
-# TODO: add support for Picoquant's phu files, via the phufile module.
+
 def read_oceanview(fname):
     """Read spectra from saved using OceanView
 
@@ -484,3 +484,32 @@ def read_oceanview(fname):
         dat = np.loadtxt(dropwhile(lambda ln: "Begin Spectral Data" not in ln, f), skiprows=1)
         assert dat.shape[1] == 2 # not sure how multiple columns are handled
         return dat[:,0], dat[:,1]
+
+
+# TODO: add support for Picoquant's phu files, via the phufile module.
+def read_tcspc_dat(fname):
+    """Load a picoquant TCSPC histogram in `.dat` format.
+
+    Parameters
+    ----------
+    fname : str
+        File name
+
+    Returns
+    -------
+    step : (M,) np.ndarray
+        ns/bin
+    data : (N, M) np.ndarray
+    """
+    with open(fname) as f:
+        # go through the first lines
+        for i in range(8):
+            f.readline()
+        # get the steps
+        steps = np.array([float(e) for e in f.readline().strip().split()])
+        # dump next line
+        f.readline()
+        # load histogram data
+        data = np.loadtxt(f)
+    # return and ensure data has 2 dim
+    return steps, data.reshape((-1, 1)) if data.ndim==1 else data
