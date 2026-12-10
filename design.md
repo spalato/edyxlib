@@ -206,14 +206,21 @@ an ordinary `edyx` call or plain numpy.
 Lab data: FLUPS in `_DATA\FLUPS\YYYY\YYMMDD`, fluorimeter in `_DATA\Fluo\YYYY\YYMMDD`.
 Raw files are never touched.
 
-- **Runs:** `runNN\runNN_sigNNNN.asc`, delay in pixel 0; PCF runs in `PCF\<dye>\runNN`.
+- **Runs:** `runNN\runNN_sigNNNN.asc`, delay in pixel 0: measurement and t0 runs (a t0
+  run is a short measurement on a reference dye); PCF runs in `PCF\<dye>\runNN`.
   Collected next to the run folder, named by the path below the dated folder:
   `260605_run03.dat`, `PCF\PBBO\260605_PCF_PBBO_run01.dat`. The dated folder is the
   nearest parent whose name starts with 6 digits, used as is (`260605b`). None: named
   `<parent>_<run>.dat`, with a warning.
+- **Background frames:** `runNN_bg.asc` (`bgNNNN` in some PCF runs), already subtracted
+  by the acquisition software. Kept for reference and troubleshooting; `collect-asc`
+  skips them (pattern `*_sig*.asc`) and the workflow does not use them.
 - **References:** `PCF\<date>_<stem>_corr.dat` (`wl, intensity`). The date is the
   file name's own leading date, else the nearest dated parent folder; none:
   `<stem>_corr.dat`, with a warning.
+- **Notebooks:** in the lab, the templates are copied into the dated folder as
+  `<date>_flups_N_<label>.ipynb`: one `flups_1_t0` and one `flups_2_pcf` (variants when
+  a calibration is difficult), and one `flups_3` per sample.
 - The templates' outputs go next to the notebook. The notebook pairs each dye with its
   reference explicitly (a dict), so raw names that break the pattern still work.
 - Headers are a descriptive log: inputs, replicas, calibration files, parameters.
@@ -286,7 +293,9 @@ threshold, slow) stays in `fana`.
   2. `ta_2_processing`: read, calibrate wl, `Overlay`, `ScanInspector`, average,
      pre-t0 subtraction, `T0Picker`, t0 fit and calibration file, shift, save.
 - `pyspan/examples/FLUPS`, on 260605: `flups_1_t0`, `flups_2_pcf`, then
-  `flups_3_processing` (see FLUPS).
+  `flups_3_processing` (see FLUPS). The lab keeps a copy on the share root
+  (`_DATA\FLUPS`) for convenience; it changes with use, so compare it with the repo
+  now and then and port the useful edits.
 - Data: `edyx/examples/<date>/`, one folder per day as in the lab (`250709` TA, `260605`
   and `240619` FLUPS):
   copies of lab data, unchanged, with the lab's outputs for checks (see each README).
