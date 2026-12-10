@@ -148,6 +148,20 @@ def test_collect_overlapping_arguments_once(day, caplog):
     assert all(o.exists() for o in outputs(day))
 
 
+def test_collect_warns_run_without_matching_files(day, caplog):
+    run06 = day / "run06"  # frames saved under the background name (seen on 261126)
+    run06.mkdir()
+    for name in ("x_bg.asc", "x_bg0001.asc", "x_bg0002.asc"):
+        (run06 / name).write_text("500,1\n")
+    (day / "notes").mkdir()  # not a run folder: no warning
+    result = invoke(app, day)
+    assert result.exit_code == 0, result.output
+    assert all(o.exists() for o in outputs(day))
+    assert not (day / "260605_run06.dat").exists()
+    assert "3 .asc files but none matching '*_sig*.asc'" in caplog.text and "run06" in caplog.text
+    assert "notes" not in caplog.text
+
+
 def test_flups_help_texts():
     result = CliRunner().invoke(flups_app, ["collect-asc", "--help"], terminal_width=200)
     assert result.exit_code == 0
