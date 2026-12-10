@@ -39,7 +39,8 @@ def find_runs(path: Path, pattern: str) -> list[Path]:
     A run folder is a directory whose name starts with `run` (any case) containing files
     matching `pattern`. If `path` is itself a run folder, it is returned as is. Otherwise,
     `path` is searched recursively (eg: a dated folder, `PCF` or `PCF/<dye>`), without
-    descending into run folders.
+    descending into run folders. A `run*` folder with `.asc` files but none matching
+    `pattern` (eg: frames saved as `run06_bg0001.asc`) is skipped with a warning.
     """
     if is_run(path.resolve(), pattern):
         return [path]
@@ -47,7 +48,16 @@ def find_runs(path: Path, pattern: str) -> list[Path]:
     for root, dirs, _ in os.walk(path):
         runs = [d for d in dirs if is_run(Path(root) / d, pattern)]
         found.extend(Path(root) / d for d in runs)
-        dirs[:] = [d for d in dirs if d not in runs]
+        unmatched = []
+        for d in dirs:
+            if d in runs or not d.lower().startswith("run"):
+                continue
+            n = sum(1 for _ in (Path(root) / d).glob("*.asc"))
+            if n:
+                logging.warning("skipped, %d .asc files but none matching '%s': %s",
+                                n, pattern, rel(Path(root) / d))
+                unmatched.append(d)
+        dirs[:] = [d for d in dirs if d not in runs and d not in unmatched]
     return sorted(found)
 
 

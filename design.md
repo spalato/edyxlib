@@ -235,7 +235,9 @@ the current day. It prints what it read, wrote and skipped (with the reason). A 
 file does not stop the others; the exit code is then 1.
 
 - **`collect-asc`:** every `run*` folder (any case) below the arguments, each once. An
-  existing `.dat` is never overwritten; `--force` collects it again.
+  existing `.dat` is never overwritten; `--force` collects it again. A `run*` folder with
+  `.asc` files but none matching the pattern (261126 `run06`: frames saved as
+  `run06_bg0001.asc`) is skipped with a warning; `--pattern` collects it.
 - **`prep-fluo`:**
   - Sources: by default the fluorimeter folder of the same date (`FLUPS\YYYY\YYMMDD`
     to `Fluo\YYYY\YYMMDD`), or explicit folders and files.
