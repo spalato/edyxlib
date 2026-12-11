@@ -105,6 +105,8 @@ class ItosCalibrator:
         (self._cal_meas,) = ax.plot([], [], lw=0.8, color=COLORS["cal"],
                                     label="calibrated")
         ax.legend(fontsize=8, loc="upper left")
+        self._xrange = (np.inf, -np.inf)  # data x range shown so far
+        self._widen_x(self.wl.min(), self.wl.max())
         self._update()
 
     # -- decisions ---------------------------------------------------------------
@@ -220,17 +222,22 @@ class ItosCalibrator:
         self._lo.set_xdata([lo, lo])
         self._hi.set_xdata([hi, hi])
         self._sat.set_ydata([self._saturation_shown()] * 2)
-        lo, hi = self.wl.min(), self.wl.max()
         if self.ok:
             y = self._cal["y"]
             self._cal_meas.set_data(y, clipped)
-            lo, hi = min(lo, y.min()), max(hi, y.max())  # both axes in view
+            self._widen_x(y.min(), y.max())
         else:
             self._cal_meas.set_data([], [])
-        self.ax.set_xlim(lo - WL_MARGIN, hi + WL_MARGIN)
         self.ax.set_title(title, fontsize=10)
         self._show_status()
         self.fig.canvas.draw_idle()
+
+    def _widen_x(self, lo, hi):
+        """Widen the x range to include (lo, hi). Otherwise the view (e.g. a zoom) stays."""
+        lo, hi = min(lo, self._xrange[0]), max(hi, self._xrange[1])
+        if (lo, hi) != self._xrange:
+            self._xrange = (lo, hi)
+            self.ax.set_xlim(lo - WL_MARGIN, hi + WL_MARGIN)
 
     def _show_status(self):
         self._status_box.value = f"<pre style='margin:0'>{html.escape(self.status)}</pre>"

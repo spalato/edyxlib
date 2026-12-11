@@ -150,12 +150,21 @@ def test_click_on_default_saturation_line_leaves_nothing_out(itos):
 
 
 def test_calibrated_spectrum_in_view(itos):
-    """The x range covers both the measured and the calibrated axes; back to the
-    measured axis when the calibration fails."""
+    """The x range covers both the measured and the calibrated axes."""
     wl, spec = itos
     calib = ItosCalibrator(wl, spec, peaks=PEAKS)
     y = calib.calibration["y"]
     lo, hi = calib.ax.get_xlim()
     assert lo <= min(wl.min(), y.min()) and hi >= max(wl.max(), y.max())
-    calib.set_peaks(height=None)  # 6 vs 7 peaks
-    np.testing.assert_allclose(calib.ax.get_xlim(), (wl.min() - 10, wl.max() + 10))
+
+
+def test_changes_keep_the_zoom(itos):
+    """A change keeps the current view; the range only widens when the calibrated axis
+    goes beyond what was shown."""
+    wl, spec = itos
+    calib = ItosCalibrator(wl, spec, peaks=PEAKS)
+    calib.ax.set_xlim(400, 450)  # a toolbar zoom
+    calib.set_saturation(1800)
+    calib.set_peaks(height=None)  # 6 vs 7 peaks: no calibration
+    calib.set_peaks(height=200)
+    np.testing.assert_allclose(calib.ax.get_xlim(), (400, 450))
