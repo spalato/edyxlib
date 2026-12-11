@@ -134,3 +134,24 @@ def test_show(itos):
     assert [b.value for b in boxes] == ["4", "40", "200", ""]
     boxes[2].value = ""  # height removed: 6 vs 7 peaks
     assert "7 in the reference" in lay.children[2].value
+
+
+def test_click_on_default_saturation_line_leaves_nothing_out(itos):
+    """With no level, the line sits above the maximum: a click without a drag keeps
+    every point and the calibration."""
+    wl, spec = itos
+    calib = ItosCalibrator(wl, spec, peaks=PEAKS)
+    y = calib._sat.get_ydata()[0]
+    assert y == np.nanmax(spec) + 20
+    calib._on_press(event(calib, 450, y))
+    calib._on_release(event(calib, 450, y))
+    assert calib.saturation > np.nanmax(spec)
+    assert calib.ok and calib.observed.size == 6
+
+
+def test_calibrated_panel_fits_the_spectrum(itos):
+    """The lower panel rescales to the calibrated spectrum, not only the reference."""
+    wl, spec = itos
+    calib = ItosCalibrator(wl, spec * 1.5, peaks=PEAKS)
+    assert calib.ok
+    assert calib.ax_cal.get_ylim()[1] >= np.nanmax(spec * 1.5)

@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 PEAK_KEYS = ("width", "prominence", "height", "distance")
 PICK_PX = 8  # a press this close to a line (in pixels) grabs it
+SATURATION_MARGIN = 20  # mOD above the maximum: where the line sits with no level
 
 
 def _number(text):
@@ -172,7 +173,9 @@ class ItosCalibrator:
         return max(self.wl.min(), wl_ref.min()), min(self.wl.max(), wl_ref.max())
 
     def _saturation_shown(self):
-        return self.saturation if self.saturation is not None else np.nanmax(self.itos)
+        if self.saturation is not None:
+            return self.saturation
+        return np.nanmax(self.itos) + SATURATION_MARGIN  # a click on it leaves nothing out
 
     def _update(self):
         clipped = self.clipped()
@@ -220,6 +223,8 @@ class ItosCalibrator:
             y = self._cal["y"]
             self._cal_meas.set_data(y, clipped)
             self.ax_cal.set_xlim(y.min(), y.max())
+            self.ax_cal.relim()
+            self.ax_cal.autoscale_view(scalex=False)
         else:
             self._cal_meas.set_data([], [])
         self.ax_cal.set_title(title, fontsize=10)
