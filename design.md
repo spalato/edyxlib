@@ -342,6 +342,11 @@ threshold, slow) stays in `fana`.
   the saturation edge (302 nm) gives equal counts but wrong pairs (2.9 nm residuals).
 - The linear files of the new setup are in OD, the scans in mOD; the lab will likely switch
   the linears back to mOD. The template has the x1000 as a comment.
+- The ITOS filter saturates the detector (6 OD; above 2000 mOD at 298-311 and 608-615 nm,
+  repetitions scattered by ~350 mOD). Nothing in the library handles it: `ta_1` has a
+  `saturation` parameter (2000 mOD, a choice) that leaves those values out of the peak
+  search, drawn in grey on the plot. Without it and without bounds, a noise maximum in the
+  saturated band (608.5 nm) pairs with 583 nm and nothing raises.
 - `band_integral` on data with masked rows (a scatter line) gave a wrong result: masked
   points are now left out.
 - Paste-back was skipped for `Linear` and `T0Picker` (`t0_points = np.array([])`): "Run
