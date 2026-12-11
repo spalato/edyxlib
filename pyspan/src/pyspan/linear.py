@@ -5,7 +5,7 @@ import logging
 import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1.axes_divider import make_axes_locatable
 import ipywidgets as widgets
-from edyx.io import read_ab_stack
+from edyx.io import read_ab_dat
 from attrs import define, field
 
 from pyspan.decisions import format_literal, rmsd_vs_median
@@ -43,8 +43,10 @@ class Linear:
     ----------
     wl : (M,) np.ndarray
         Wavelength array
-    od : (L, M, N) np.ndarray
-        Optical density for L files, M wavelenghts and N repetitions.
+    od : list of (M, N_i) arrays, or (L, M, N) array
+        Optical density for L files, M wavelengths and N_i repetitions; the number of
+        repetitions may differ between files. Stored as a list of (M, N_i) masked
+        arrays, the mask marking the rejected repetitions.
     fnames: list, len(fnames)==L
         List of filenames
     threshold : float or (L,) array, optional
@@ -52,9 +54,14 @@ class Linear:
         3.5 std of the RMSD of each file. Applied at once to all files; a large
         value rejects nothing.
 
+    Attributes
+    ----------
+    rmsd : list of (N_i,) arrays
+        RMSD of each repetition against the median of its file.
+
     """
     wl: npt.NDArray = field(factory=lambda: np.empty((0,))) # ensure 1D
-    od: np.ma.MaskedArray = field(factory=lambda: np.empty((0,0,0), dtype=np.ma.MaskedArray)) # ensure 3D
+    od: list = field(factory=list)  # list of (M, N_i) masked arrays
     fnames: list = field(factory=list)
     fig: plt.Figure = field(init=False, repr=False)
     ax_spec: plt.Axes = field(init=False, repr=False)
@@ -74,23 +81,24 @@ class Linear:
     main_lyt = field(init=False, repr=False)
 
     def __attrs_post_init__(self):
-        # validate fnames
-        if (self.fnames and self.od.size>0) and len(self.fnames) != self.od.shape[0]:
-            raise ValueError(f"Shape mismatch. len(fnames)!= od.shape[0]: {len(self.fnames)} !=  {self.od.shape}[0]")
-        if self.od.shape[1] != self.wl.size:
-            raise ValueError(f"Shape mismatch. wl.size != od.shape[1]: {self.wl.size} != {self.od.shape}[1]")
-        # Setup GUI
-        self.od = np.ma.masked_array(self.od, np.full_like(self.od, False))  # Generete array with concrete mask, all false
-
-        self.rmsd = calc_rmsd(self.od.data)
-        logger.debug("od shape: %r", self.od.shape)
-        logger.debug("rmsd shape: %r", self.rmsd.shape)
+        # one (M, N_i) masked array per file, with a concrete mask, all false
+        self.od = [np.ma.masked_array(np.asarray(np.ma.getdata(o), dtype=float), mask=False)
+                   for o in self.od]
+        for i, o in enumerate(self.od):
+            if o.ndim != 2 or o.shape[0] != self.wl.size:
+                raise ValueError(f"od[{i}] has shape {o.shape}, expected ({self.wl.size}, N): "
+                                 "wavelengths x repetitions")
+        if self.fnames and self.od and len(self.fnames) != len(self.od):
+            raise ValueError(f"{len(self.fnames)} file names for {len(self.od)} files in od")
+        self.rmsd = [calc_rmsd(o.data[np.newaxis])[0] for o in self.od]
+        logger.debug("od shapes: %r", [o.shape for o in self.od])
         if np.size(self.threshold) == 0:
             # reasonable default threshold
-            self.threshold = np.round(self.rmsd.mean(axis=1)+3.5*self.rmsd.std(axis=1), 2)
-        L = self.od.shape[0]
+            self.threshold = np.array([np.round(r.mean() + 3.5 * r.std(), 2) for r in self.rmsd])
+        L = len(self.od)
         self.threshold = np.broadcast_to(np.asarray(self.threshold, dtype=float), (L,)).copy()
-        self.od.mask[:] = (self.rmsd > self.threshold[:, np.newaxis])[:, np.newaxis, :]
+        for o, r, thr in zip(self.od, self.rmsd, self.threshold):
+            o.mask[:] = (r > thr)[np.newaxis, :]
         # if self.autorun:
         #     self.rmsd = calc_rmsd(self.od.data)
         #     return self.plot()
@@ -114,7 +122,7 @@ class Linear:
                             layout=widgets.Layout(width='150px'))
         #   Spectrum index slider
         self.idx = widgets.IntSlider(
-            value=0, min=0, max=self.od.shape[2] - 1,
+            value=0, min=0, max=self.od[self.file_select.index].shape[1] - 1,
             description="i",
             layout=widgets.Layout(description_width= 'initial'))
         self.thresh_widget = widgets.FloatText(
@@ -128,15 +136,15 @@ class Linear:
         self.main_lyt = widgets.VBox([self.ctrl_lyt, self.fig.canvas])
 
         # Generate curves
-        self.curves = self.ax_spec.plot(self.wl, self.od.data[self.file_select.index, :, self.idx.value])
+        self.curves = self.ax_spec.plot(self.wl, self.od[self.file_select.index].data[:, self.idx.value])
         mean_kw = dict(lw=0.5, c="k")
         self.mean_line = self.ax_spec.plot(
             self.wl,
-            self.od[self.file_select.index,:,:].mean(axis=-1),
+            self.od[self.file_select.index].mean(axis=-1),
             **mean_kw
         )[0]
         self.rmsd_line = self.ax_rmsd.plot(
-            self.rmsd[self.file_select.index,:],
+            self.rmsd[self.file_select.index],
             lw=0.8,
         )[0]
         self.rmsd_cursor = self.ax_rmsd.axvline(self.idx.value, color="k", lw=0.5, zorder=-10)
@@ -163,6 +171,9 @@ class Linear:
     def _update(self, change=None, redraw_all=False):
         # get the file index
         fidx = self.file_select.index
+        if change and change.owner == self.file_select:
+            # repetitions differ between files; may clamp idx, which calls _update again
+            self.idx.max = self.od[fidx].shape[1] - 1
         # extra styling
         od_colors = {
             False: "C0",
@@ -170,16 +181,16 @@ class Linear:
         }
         # update the data
         for j, c in enumerate(self.curves):
-            c.set_ydata(np.ma.getdata(self.od)[fidx, :, self.idx.value])
+            c.set_ydata(self.od[fidx].data[:, self.idx.value])
             # set the correct color
-            rejected = np.any(np.ma.getmask(self.od)[fidx,:,self.idx.value])
+            rejected = np.any(np.ma.getmaskarray(self.od[fidx])[:, self.idx.value])
             c.set_color(od_colors[rejected])
         # update idx cursor in rmds plot
         self.rmsd_cursor.set_xdata([self.idx.value, self.idx.value])
         # update mean line, rmsd line, update threshold widget
         if redraw_all or (change and (change.owner == self.file_select)):
-            self.mean_line.set_ydata(self.od[fidx, :, :].mean(axis=-1))
-            self.rmsd_line.set_ydata(self.rmsd[fidx,:])
+            self.mean_line.set_ydata(self.od[fidx].mean(axis=-1))
+            self.rmsd_line.set_data(np.arange(self.rmsd[fidx].size), self.rmsd[fidx])
             self.autoscale()
             self.thresh_widget.value = self.threshold[fidx]
 
@@ -196,8 +207,8 @@ class Linear:
         self.threshold[fidx] = thresh
         logger.info("threshold[%d] (%s) = %r", fidx, self.fnames[fidx] if self.fnames else fidx, thresh)
         # determine if it is bad.
-        isbad = self.rmsd[fidx, :] > thresh
-        self.od.mask[fidx, :, :] = np.broadcast_to(isbad[np.newaxis, :], self.od.shape[1:])
+        isbad = self.rmsd[fidx] > thresh
+        self.od[fidx].mask[:] = isbad[np.newaxis, :]
         self.thresh_line.set_ydata([thresh, thresh])
         self._update(redraw_all=True)
 
@@ -216,13 +227,14 @@ class Linear:
         hi = np.max(self.rmsd[self.file_select.index])
         mrg = (hi - lo) * 0.02
         self.ax_rmsd.set_ylim(lo - mrg, hi + mrg)
-        self.ax_rmsd.set_xlim(0, self.rmsd.shape[1])
+        self.ax_rmsd.set_xlim(0, self.rmsd[self.file_select.index].size)
     @property
     def mean_spectra(self):
         """
-        Average spectra after rejection of invalid shots. Shape (L, M) for L files and M wavelengths
+        Average spectra after rejection of invalid shots. Shape (L, M) for L files and M wavelengths.
+        NaN for a file with every repetition rejected.
         """
-        return self.od.mean(axis=-1).data
+        return np.array([np.ma.filled(o.mean(axis=-1), np.nan) for o in self.od])
 
     @property
     def spectra_dict(self):
@@ -240,7 +252,8 @@ class Linear:
         """
         Load a Linear object from a list of files.
 
-        Reading is done via `.io.read_ab_stack`.
+        Each file is read with `edyx.io.read_ab_dat`; the number of repetitions may
+        differ between files, the wavelengths may not.
 
         Parameters
         ----------
@@ -254,8 +267,13 @@ class Linear:
         l : Linear
             Linear object for inspection.
         """
-        wl, od = read_ab_stack(fnames)
-        return cls(wl=wl, od=od, fnames=fnames, **kwargs)
+        fnames = list(fnames)
+        dat = [read_ab_dat(fn) for fn in fnames]
+        wl = dat[0][0]
+        for fn, (w, _) in zip(fnames, dat):
+            if w.shape != wl.shape or not np.allclose(w, wl):
+                raise ValueError(f"{fn}: wavelengths differ from those of {fnames[0]}")
+        return cls(wl=wl, od=[d[1] for d in dat], fnames=fnames, **kwargs)
 
 
 
