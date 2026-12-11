@@ -31,10 +31,10 @@ class ItosCalibrator:
 
     Every change runs `edyx.tana.itos_peaks` on the measured spectrum, with values above
     `saturation` set to NaN, then `edyx.tana.itos_calibration` when the peak counts
-    match. The upper panel shows the measured (measured axis) and reference spectra and
-    their peaks, the bounds (vertical lines) and the saturation level (horizontal line),
-    all draggable. The lower panel shows the measured spectrum on the calibrated axis
-    when the calibration succeeds. The box under the figure holds the latest status.
+    match. The plot shows the measured spectrum (on the measured axis), the reference
+    and their peaks, the bounds (vertical lines) and the saturation level (horizontal
+    line), all draggable, and, when the calibration succeeds, the measured spectrum on
+    the calibrated axis (green). The box under the figure holds the latest status.
 
     Parameters
     ----------
@@ -60,7 +60,7 @@ class ItosCalibrator:
         Peaks found with the current decisions (measured, reference).
     status : str
         The latest status: the calibration and residuals, or why it failed.
-    fig, ax_raw, ax_cal : matplotlib Figure and Axes
+    fig, ax : matplotlib Figure and Axes
     """
 
     def __init__(self, wl, itos, peaks=None, bounds=None, saturation=None, ref=None):
@@ -81,15 +81,14 @@ class ItosCalibrator:
         self._status_box = None
 
         with plt.ioff():
-            self.fig, (self.ax_raw, self.ax_cal) = plt.subplots(2, 1, figsize=(7, 6.5),
-                                                                layout="constrained")
-        ax = self.ax_raw
+            self.fig, self.ax = plt.subplots(figsize=(7, 3.5), layout="constrained")
+        ax = self.ax
         ax.plot(self.wl, self.itos, lw=0.8, color="0.7", label="measured, left out")
         (self._meas,) = ax.plot(self.wl, self.itos, lw=0.8, color="C0",
-                                label="measured (measured axis)")
-        ax.plot(*self.ref, lw=0.8, color="C1", label="reference")
+                                label="measured")
+        ax.plot(*self.ref, lw=0.5, color="black", label="reference", zorder=10)
         (self._obs_pts,) = ax.plot([], [], "+", color="C0", ms=9, mew=1.5)
-        (self._ref_pts,) = ax.plot([], [], "x", color="C1", ms=7, mew=1.5)
+        (self._ref_pts,) = ax.plot([], [], "x", color="k", ms=7, mew=1.5, zorder=11)
         lo, hi = self._bounds_shown()
         self._lo = ax.axvline(lo, color="k", lw=1, ls=":")
         self._hi = ax.axvline(hi, color="k", lw=1, ls=":")
@@ -97,13 +96,9 @@ class ItosCalibrator:
         ax.set_xlim(self.wl.min(), self.wl.max())
         ax.set_xlabel("wavelength / nm")
         ax.set_ylabel("A / mOD")
-        ax.legend(fontsize=8, loc="upper right")
-        (self._cal_meas,) = self.ax_cal.plot([], [], lw=0.8, color="C0",
-                                             label="measured (calibrated)")
-        self.ax_cal.plot(*self.ref, lw=0.8, color="C1", label="reference")
-        self.ax_cal.set_xlabel("wavelength / nm")
-        self.ax_cal.set_ylabel("A / mOD")
-        self.ax_cal.legend(fontsize=8, loc="upper right")
+        (self._cal_meas,) = ax.plot([], [], lw=0.8, color="tab:green",
+                                    label="measured (calibrated)")
+        ax.legend(fontsize=8, loc="upper left")
         self._update()
 
     # -- decisions ---------------------------------------------------------------
@@ -217,17 +212,15 @@ class ItosCalibrator:
         self._lo.set_xdata([lo, lo])
         self._hi.set_xdata([hi, hi])
         self._sat.set_ydata([self._saturation_shown()] * 2)
-        self.ax_raw.set_title(f"measured: {self.observed.size} peaks, "
-                              f"reference: {self.assigned.size} peaks", fontsize=10)
+        lo, hi = self.wl.min(), self.wl.max()
         if self.ok:
             y = self._cal["y"]
             self._cal_meas.set_data(y, clipped)
-            self.ax_cal.set_xlim(y.min(), y.max())
-            self.ax_cal.relim()
-            self.ax_cal.autoscale_view(scalex=False)
+            lo, hi = min(lo, y.min()), max(hi, y.max())  # both axes in view
         else:
             self._cal_meas.set_data([], [])
-        self.ax_cal.set_title(title, fontsize=10)
+        self.ax.set_xlim(lo, hi)
+        self.ax.set_title(title, fontsize=10)
         self._show_status()
         self.fig.canvas.draw_idle()
 
@@ -252,7 +245,7 @@ class ItosCalibrator:
 
     def _pick(self, event):
         """Name of the line within PICK_PX pixels of the press, or None."""
-        trans = self.ax_raw.transData
+        trans = self.ax.transData
         dist = [(abs(event.x - trans.transform((line.get_xdata()[0], 0))[0]), name)
                 for name, line in (("lo", self._lo), ("hi", self._hi))]
         dist.append((abs(event.y - trans.transform((0, self._sat.get_ydata()[0]))[1]), "sat"))
@@ -263,11 +256,11 @@ class ItosCalibrator:
         toolbar = getattr(self.fig.canvas, "toolbar", None)
         if getattr(toolbar, "mode", "") != "":
             return
-        if event.inaxes is self.ax_raw and event.x is not None:
+        if event.inaxes is self.ax and event.x is not None:
             self._drag = self._pick(event)
 
     def _on_motion(self, event):
-        if self._drag is None or event.inaxes is not self.ax_raw or event.xdata is None:
+        if self._drag is None or event.inaxes is not self.ax or event.xdata is None:
             return
         if self._drag == "sat":
             self._sat.set_ydata([event.ydata] * 2)

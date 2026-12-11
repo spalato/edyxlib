@@ -36,7 +36,7 @@ def test_initial_calibration(itos):
     np.testing.assert_array_equal(calib.calibration["y"], expected["y"])
     np.testing.assert_array_equal(calib.observed, expected["fit"]["points"][:, 0])
     assert "6 pairs" in calib.status and "max |residual|" in calib.status
-    assert calib.ax_cal.get_title().startswith("calibrated")
+    assert calib.ax.get_title().startswith("calibrated")
 
 
 def test_count_mismatch_shows_status(itos):
@@ -45,7 +45,7 @@ def test_count_mismatch_shows_status(itos):
     assert calib.peaks == dict(width=4, prominence=40)
     assert not calib.ok
     assert calib.status.startswith("6 peaks in the measured spectrum")
-    assert calib.ax_cal.get_title() == "6 vs 7 peaks: no calibration"
+    assert calib.ax.get_title() == "6 vs 7 peaks: no calibration"
     assert len(calib._cal_meas.get_xdata()) == 0
     with pytest.raises(ValueError, match="peaks in the measured spectrum"):
         calib.calibration
@@ -85,9 +85,9 @@ def test_print_decisions_round_trip(itos, capsys):
 
 
 def event(calib, xdata, ydata):
-    """A mouse event on the upper panel at data coordinates (xdata, ydata)."""
-    x, y = calib.ax_raw.transData.transform((xdata, ydata))
-    return types.SimpleNamespace(inaxes=calib.ax_raw, x=x, y=y, xdata=xdata, ydata=ydata)
+    """A mouse event on the plot at data coordinates (xdata, ydata)."""
+    x, y = calib.ax.transData.transform((xdata, ydata))
+    return types.SimpleNamespace(inaxes=calib.ax, x=x, y=y, xdata=xdata, ydata=ydata)
 
 
 def test_drag_bound_and_saturation(itos):
@@ -149,9 +149,13 @@ def test_click_on_default_saturation_line_leaves_nothing_out(itos):
     assert calib.ok and calib.observed.size == 6
 
 
-def test_calibrated_panel_fits_the_spectrum(itos):
-    """The lower panel rescales to the calibrated spectrum, not only the reference."""
+def test_calibrated_spectrum_in_view(itos):
+    """The x range covers both the measured and the calibrated axes; back to the
+    measured axis when the calibration fails."""
     wl, spec = itos
-    calib = ItosCalibrator(wl, spec * 1.5, peaks=PEAKS)
-    assert calib.ok
-    assert calib.ax_cal.get_ylim()[1] >= np.nanmax(spec * 1.5)
+    calib = ItosCalibrator(wl, spec, peaks=PEAKS)
+    y = calib.calibration["y"]
+    lo, hi = calib.ax.get_xlim()
+    assert lo <= min(wl.min(), y.min()) and hi >= max(wl.max(), y.max())
+    calib.set_peaks(height=None)  # 6 vs 7 peaks
+    np.testing.assert_allclose(calib.ax.get_xlim(), (wl.min(), wl.max()))
