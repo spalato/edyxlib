@@ -289,4 +289,22 @@ def test_band_masks_kept(data, func):
     masked[2, 9] = np.ma.masked       # one point: still computed
     out = func(wl, masked, (440, 660))
     assert out.mask[3] and out.mask[7] and not out.mask[9]
+    assert np.isnan(out.data[3]) and np.isnan(out.data[7])  # NaN under the mask
     np.testing.assert_allclose(out.data[0], plain[0])
+
+
+@pytest.mark.parametrize("func", [band_integral, band_average])
+def test_band_one_spectrum(data, func):
+    """A (W,) spectrum gives the scalar of the same spectrum as a (W, 1) trace."""
+    _, _, _, s = data
+    wl = np.linspace(450, 650, s.shape[0])
+    col = func(wl, s[:, :1], (440, 660))[0]
+    assert np.ndim(func(wl, s[:, 0], (440, 660))) == 0
+    np.testing.assert_allclose(func(wl, s[:, 0], (440, 660)), col)
+    masked = np.ma.asarray(s[:, 0].copy())
+    masked[4] = np.ma.masked
+    keep = np.arange(wl.size) != 4
+    np.testing.assert_allclose(func(wl, masked, (440, 660)), func(wl[keep], s[keep, 0], (440, 660)))
+    masked[:] = np.ma.masked
+    out = func(wl, masked, (440, 660))
+    assert np.ma.is_masked(out) and np.isnan(np.ma.getdata(out))

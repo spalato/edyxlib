@@ -139,28 +139,42 @@ def itos_calibration(wl, observed, assigned):
 
 # ══════════════════════════  BAND INTEGRALS  ═══════════════════════════════
 
-def _band_simpson(wl, z, bounds, weight=False):
-    """Simpson integral over `wl` within `bounds` (exclusive), per column of `z` (W, T).
+def _band_simpson(wl, z, bounds, norm, weight=False):
+    """Simpson integral over `wl` within `bounds` (exclusive), per column of `z` (W, T),
+    or of one spectrum `z` (W,) (scalar out).
 
-    Masked points are left out, as if their rows were removed; a column with fewer
-    than 2 points left is masked. Plain in gives plain out.
+    The integral is divided by `norm`. `weight`: integrate `z / wl`. Masked points are left out, as if their rows were
+    removed; a column with fewer than 2 points left is masked, with NaN under the
+    mask. Plain in gives plain out.
     """
     keep = between(wl, *bounds)
     x = wl[keep]
-    y = z.compress(keep, axis=0) if np.ma.isMaskedArray(z) else np.compress(keep, z, axis=0)
+    masked = np.ma.isMaskedArray(z)
+    y = z.compress(keep, axis=0) if masked else np.compress(keep, z, axis=0)
+    one = y.ndim == 1
+    if one:
+        y = y[:, np.newaxis]
     if weight:
         y = y / x[:, np.newaxis]
-    if not np.ma.isMaskedArray(y):
-        return simpson(y, x=x, axis=0)
+    if not masked:
+        out = simpson(y, x=x, axis=0) / norm
+        return out[0] if one else out
     data, mask = np.ma.getdata(y), np.ma.getmaskarray(y)
+    res = np.full(data.shape[1], np.nan)
+    bad = np.zeros(data.shape[1], dtype=bool)
     if not mask.any():
-        return np.ma.asarray(simpson(data, x=x, axis=0))
-    out = np.ma.masked_all(data.shape[1:])
-    for j in range(data.shape[1]):
-        ok = ~mask[:, j]
-        if np.count_nonzero(ok) >= 2:
-            out[j] = simpson(data[ok, j], x=x[ok])
-    return out
+        res = simpson(data, x=x, axis=0)
+    else:
+        for j in range(data.shape[1]):
+            ok = ~mask[:, j]
+            if np.count_nonzero(ok) >= 2:
+                res[j] = simpson(data[ok, j], x=x[ok])
+            else:
+                bad[j] = True
+    res = res / norm
+    if one:
+        return np.ma.masked_array(res[0], mask=bad[0])
+    return np.ma.masked_array(res, mask=bad)
 
 
 def band_integral(wl, da, bounds):
@@ -176,18 +190,18 @@ def band_integral(wl, da, bounds):
     ----------
     wl : (N,) ndarray
         Spectral axis
-    da : (N, M) ndarray or masked array
-        TA signal. Masked points are left out of the integral, as if their rows
+    da : (N, M) or (N,) ndarray or masked array
+        TA signal, or one spectrum. Masked points are left out of the integral, as if their rows
         were removed; a delay with fewer than 2 points left in the band is masked.
     bounds: (λ₁, λ₂) 2-tuple
         Bounds of the integral.
 
     Returns
     -------
-    I : (M,) np.ndarray or masked array
-        Band integral (masked in gives masked out).
+    I : (M,) np.ndarray or masked array, or a scalar for one spectrum
+        Band integral (masked in gives masked out, NaN under the mask).
     """
-    return _band_simpson(wl, da, bounds, weight=True) / np.log(bounds[1] / bounds[0])
+    return _band_simpson(wl, da, bounds, np.log(bounds[1] / bounds[0]), weight=True)
 
 
 def band_average(wl, z, bounds):
@@ -199,17 +213,17 @@ def band_average(wl, z, bounds):
     ----------
     wl : (N,) ndarray
         Spectral axis
-    z : (N, M) ndarray or masked array
-        TA signal. Masked points are left out, as in `band_integral`.
+    z : (N, M) or (N,) ndarray or masked array
+        TA signal, or one spectrum. Masked points are left out, as in `band_integral`.
     bounds: (lo, hi) 2-tuple
         Bounds of the integral.
 
     Returns
     -------
-    I : (M,) np.ndarray or masked array
-        Band average (masked in gives masked out).
+    I : (M,) np.ndarray or masked array, or a scalar for one spectrum
+        Band average (masked in gives masked out, NaN under the mask).
     """
-    return _band_simpson(wl, z, bounds) / (bounds[1] - bounds[0])
+    return _band_simpson(wl, z, bounds, bounds[1] - bounds[0])
 
 
 # ══════════════════════════  TRACE PROCESSING  ═════════════════════════════
