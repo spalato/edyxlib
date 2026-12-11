@@ -203,7 +203,7 @@ class ItosCalibrator:
         return self._success_text()
 
     def _success_text(self):
-        coef = self._cal["fit"]["coef"]
+        coef = self._cal["fit"]["coef"]  # pyright: ignore[reportOptionalSubscript]
         res = self.assigned - (coef[0] + coef[1] * self.observed)
         rmax = np.max(np.abs(res))
         lines = [f"{self.observed.size} pairs: measured -> reference, residual / nm"]
@@ -223,7 +223,7 @@ class ItosCalibrator:
         self._hi.set_xdata([hi, hi])
         self._sat.set_ydata([self._saturation_shown()] * 2)
         if self.ok:
-            y = self._cal["y"]
+            y = self._cal["y"]  # pyright: ignore[reportOptionalSubscript]
             self._cal_meas.set_data(y, clipped)
             self._widen_x(y.min(), y.max())
         else:
@@ -254,9 +254,9 @@ class ItosCalibrator:
     def _pick(self, event):
         """Name of the line within PICK_PX pixels of the press, or None."""
         trans = self.ax.transData
-        dist = [(abs(event.x - trans.transform((line.get_xdata()[0], 0))[0]), name)
+        dist = [(abs(event.x - trans.transform((line.get_xdata()[0], 0))[0]), name)  # pyright: ignore[reportIndexIssue, reportArgumentType]
                 for name, line in (("lo", self._lo), ("hi", self._hi))]
-        dist.append((abs(event.y - trans.transform((0, self._sat.get_ydata()[0]))[1]), "sat"))
+        dist.append((abs(event.y - trans.transform((0, self._sat.get_ydata()[0]))[1]), "sat"))  # pyright: ignore[reportIndexIssue, reportArgumentType]
         d, name = min(dist)
         return name if d <= PICK_PX else None
 
@@ -280,9 +280,9 @@ class ItosCalibrator:
     def _on_release(self, event):
         name, self._drag = self._drag, None
         if name == "sat":
-            self.set_saturation(self._sat.get_ydata()[0])
+            self.set_saturation(self._sat.get_ydata()[0])  # pyright: ignore[reportIndexIssue]
         elif name is not None:
-            self.set_bounds((self._lo.get_xdata()[0], self._hi.get_xdata()[0]))
+            self.set_bounds((self._lo.get_xdata()[0], self._hi.get_xdata()[0]))  # pyright: ignore[reportIndexIssue]
 
     def show(self):
         """Build the controls and return a `VBox`."""
