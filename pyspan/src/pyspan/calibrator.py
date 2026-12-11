@@ -21,7 +21,6 @@ COLORS = {"meas": "C0", "ref": "k", "cal": "C1"}  # measured, reference, calibra
 
 def _number(text):
     """Parse a box: int if possible, else float. Raises ValueError."""
-    text = text.strip()
     try:
         return int(text)
     except ValueError:
@@ -79,11 +78,16 @@ class ItosCalibrator:
         self._cal = None
         self.status = ""
         self._drag = None
-        self._cids = []
-        self._status_box = None
+        self._status_box = widgets.HTML(
+            layout=widgets.Layout(height="9em", overflow="auto", border="1px solid #ccc",
+                                  padding="2px 6px"))
 
         with plt.ioff():
             self.fig, self.ax = plt.subplots(figsize=(7, 3.5), layout="constrained")
+        canvas = self.fig.canvas
+        canvas.mpl_connect("button_press_event", self._on_press)
+        canvas.mpl_connect("motion_notify_event", self._on_motion)
+        canvas.mpl_connect("button_release_event", self._on_release)
         ax = self.ax
         ax.plot(self.wl, self.itos, lw=0.8, color="0.7", label="excluded")
         (self._meas,) = ax.plot(self.wl, self.itos, lw=0.8, color=COLORS["meas"],
@@ -176,35 +180,36 @@ class ItosCalibrator:
 
     def _update(self):
         clipped = self.clipped()
+        self.status, title = self._fit(clipped)
+        self._redraw(clipped, title)
+
+    def _fit(self, clipped):
+        """Peak picking, then calibration; sets observed, assigned, _cal. Returns
+        (status, title)."""
+        self.observed = self.assigned = np.empty(0)
+        self._cal = None
         try:
             self.observed, self.assigned = itos_peaks(self.wl, clipped, bounds=self.bounds,
                                                       ref=self.ref, **self.peaks)
         except (TypeError, ValueError) as e:  # invalid find_peaks parameters
-            self.observed = self.assigned = np.empty(0)
-            self._cal = None
-            self.status = f"peak picking failed: {e}"
-            title = "peak picking failed"
-        else:
-            try:
-                self._cal = itos_calibration(self.wl, self.observed, self.assigned)
-            except ValueError as e:
-                self._cal = None
-                self.status = str(e)
-                title = f"{self.observed.size} vs {self.assigned.size} peaks: no calibration"
-            else:
-                self.status, title = self._success_text()
-        self._redraw(clipped, title)
+            return f"peak picking failed: {e}", "peak picking failed"
+        try:
+            self._cal = itos_calibration(self.wl, self.observed, self.assigned)
+        except ValueError as e:
+            n, m = self.observed.size, self.assigned.size
+            return str(e), f"{n} vs {m} peaks: no calibration"
+        return self._success_text()
 
     def _success_text(self):
         coef = self._cal["fit"]["coef"]
         res = self.assigned - (coef[0] + coef[1] * self.observed)
+        rmax = np.max(np.abs(res))
         lines = [f"{self.observed.size} pairs: measured -> reference, residual / nm"]
         lines += [f"  {o:7.2f} -> {a:7.2f}   {r:+.2f}"
                   for o, a, r in zip(self.observed, self.assigned, res)]
         lines.append(f"wl = {coef[0]:.4f} + {coef[1]:.6f} * wl_raw")
-        lines.append(f"max |residual| = {np.max(np.abs(res)):.2f} nm")
-        title = (f"calibrated: {self.observed.size} pairs, "
-                 f"max |residual| {np.max(np.abs(res)):.2f} nm")
+        lines.append(f"max |residual| = {rmax:.2f} nm")
+        title = f"calibrated: {self.observed.size} pairs, max |residual| {rmax:.2f} nm"
         return "\n".join(lines), title
 
     def _redraw(self, clipped, title):
@@ -227,19 +232,12 @@ class ItosCalibrator:
         self._show_status()
         self.fig.canvas.draw_idle()
 
-    def _status_html(self):
-        return f"<pre style='margin:0'>{html.escape(self.status)}</pre>"
-
     def _show_status(self):
-        if self._status_box is not None:
-            self._status_box.value = self._status_html()
+        self._status_box.value = f"<pre style='margin:0'>{html.escape(self.status)}</pre>"
 
     def _on_box(self, key, text):
-        if not text.strip():
-            self.set_peaks(**{key: None})
-            return
         try:
-            value = _number(text)
+            value = _number(text) if text.strip() else None  # blank: not used
         except ValueError:
             self.status = f"{key}: {text!r} is not a number; kept {self.peaks.get(key)!r}"
             self._show_status()
@@ -289,14 +287,4 @@ class ItosCalibrator:
                                layout=widgets.Layout(width="150px"))
             box.observe(lambda ch, key=key: self._on_box(key, ch["new"]), names="value")
             boxes.append(box)
-        self._status_box = widgets.HTML(
-            self._status_html(),
-            layout=widgets.Layout(height="9em", overflow="auto", border="1px solid #ccc",
-                                  padding="2px 6px"),
-        )
-        if not self._cids:
-            canvas = self.fig.canvas
-            self._cids = [canvas.mpl_connect("button_press_event", self._on_press),
-                          canvas.mpl_connect("motion_notify_event", self._on_motion),
-                          canvas.mpl_connect("button_release_event", self._on_release)]
         return widgets.VBox([widgets.HBox(boxes), self.fig.canvas, self._status_box])
