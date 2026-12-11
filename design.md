@@ -83,7 +83,7 @@ commit `7153608`). Package structure and install profiles: [uv_monorepo.md](uv_m
 | Module | Contents |
 | --- | --- |
 | `io` | `read_dat`, `write_dat`, `stack_traces` (checks the axes), `load_txt`, `load_npz`, `load_asc_series`, `read_ab_dat`/`read_ab_stack`, axis constants |
-| `tana` | shared by TA and FLUPS: `shift_trace(t, s, t0, edges="clip"\|"nan")`, `shift_kin`, `crop`, `subtract_pre_t0`, `avg_scans`, `avg_spectra`, `band_integral`, `band_average`; ITOS: `load_itos_spectrum`, `itos_calibration` |
+| `tana` | shared by TA and FLUPS: `shift_trace(t, s, t0, edges="clip"\|"nan")`, `shift_kin`, `crop`, `subtract_pre_t0`, `avg_scans`, `avg_spectra`, `band_integral`, `band_average` (masked points left out); ITOS: `load_itos_spectrum`, `itos_peaks`, `itos_calibration` |
 | `fana` | FLUPS: `despike_median`, `despike_median_p`, `pcf_correct(wl_u, s, cal)`, `pcf_scales`, `fluo_wl(wl_u, gate=1340)` and its inverse `upconv_wl(wl_f, gate=1340)`, `jacobian(wl_u, gate=1340)`, `upconvert(wl_f, sig, gate=1340)` and `downconvert(wl_u, sig, gate=1340)`, reference spectra |
 | `calib` | `write_calibration`, `read_calibration`, `interp_calibration` |
 | `plot` | `plot_maps` (N maps side by side, defaults by signal kind), `plot_flups` |
@@ -106,7 +106,7 @@ an ordinary `edyx` call or plain numpy.
 | `Overlay` | comparing datasets (each on its own axes): spectra at a delay, or kinetics at a wavelength | nothing | nothing |
 | `ScanInspector` | rejecting scan data: delay ranges in a file, whole files, wavelength rows; optional RMSD threshold | `rejections`, `threshold` | `masked()`, `mask` |
 | `T0Picker` | clicking t0 points, one wavelength row at a time (`tlim`, "Next after click") | `t0_points` | `points` |
-| `Linear` | linear spectra: repetitions, RMSD threshold (applied to all files at once), means | `threshold` | `mean_spectra` |
+| `Linear` | linear spectra: repetitions (their number may differ between files), RMSD threshold (applied to all files at once), means | `threshold` | `mean_spectra` |
 
 - **Shape of a tool.** A small class, with one method per user action. These methods
   are tested without a browser. `show()` builds the widgets. The tool accepts earlier
@@ -128,14 +128,14 @@ an ordinary `edyx` call or plain numpy.
   `format_literal`.
 - **Legacy imports.** `pyspan.io`, `pyspan.utils` and `pyspan.itos` re-export the
   `edyx` functions, with a `FutureWarning`.
-- **Not interactive:** ITOS calibration (automatic), the despike check (`plot_maps`),
+- **Not interactive:** ITOS calibration (peaks, a plot, then the fit), the despike check (`plot_maps`),
   scan subsets (plain code), downstream figures.
 
 ## Calibrations
 
 | Experiment | Calibrations |
 | --- | --- |
-| TA | wavelength (ITOS, `itos_calibration`), t0 (clicked points, fitted in the notebook) |
+| TA | wavelength (ITOS, `itos_peaks` then `itos_calibration`), t0 (clicked points, fitted in the notebook) |
 | FLUPS | t0 (dye fits), PCF. The wavelength is calibrated by the hardware. |
 
 - **File.** One toml file per calibration, named `<date>_<kind>_<source>.toml`. It
@@ -149,6 +149,11 @@ an ordinary `edyx` call or plain numpy.
 
   Written with `tomli_w` (UTF-8), read with `tomllib`. Arrays and NaN round-trip
   exactly.
+- **Whole axis** (2026-12-11). A calibration file covers the whole detector axis. The
+  wavelength calibration is linear: `itos_calibration` samples the line on the whole
+  measured axis, whatever range the peaks came from. The t0 fit is evaluated on every `wl`.
+  So `outside="error"` holds on the day's axis, and `interp_calibration` needs no
+  extrapolation.
 - **Apply by value**, never by index: `interp_calibration(cal, x, outside="error")`.
   `"constant"` holds the end values, `"nan"` gives NaN outside. There is no other
   check, so any grid within range is accepted.
@@ -165,7 +170,9 @@ an ordinary `edyx` call or plain numpy.
   converted once with the snippets in `edyx/README.md`.
 - **Finding:** TA data recorded so far is on the measured axis. `ITOS_peak` rewrote
   only the linear files. At 276 nm the measured axis is 2.3 nm below the calibrated
-  one (250709).
+  one (250709; 2.5 nm with the reference regridded onto the measured spacing, which
+  `itos_peaks` does since 2026-12-08 so that one set of peak parameters fits the 0.41 nm
+  axis of the new detector).
 
 ## FLUPS
 
@@ -290,10 +297,12 @@ threshold, slow) stays in `fana`.
 - The templates are in `pyspan/examples`; `edyx` has no example notebooks
   (2026-11-16). Converting the legacy calibration files: `edyx/README.md`.
 - `pyspan/examples/TA`, run in this order:
-  1. `ta_1_linear_itos`: `Linear`, the ITOS calibration with a plot of the paired
-     peaks, the calibration file, spectra saved on the calibrated axis.
-  2. `ta_2_processing`: read, calibrate wl, `Overlay`, `ScanInspector`, average,
-     pre-t0 subtraction, `T0Picker`, t0 fit and calibration file, shift, save.
+  1. `ta_1_linear_itos`: `Linear`, the ITOS peaks and their plot (shown also when the
+     counts differ), the linear fit, the calibration file, spectra saved on the
+     calibrated axis.
+  2. `ta_2_processing`: read, calibrate wl, `Overlay`, per-file maps, `ScanInspector`,
+     average, pre-t0 subtraction, `T0Picker` (or a t0 file of another measurement), t0
+     fit and calibration file, shift, save.
 - `pyspan/examples/FLUPS`, on 260605: `flups_1_t0`, `flups_2_pcf`, then
   `flups_3_processing` (see FLUPS). The lab keeps a copy on the share root
   (`_DATA\FLUPS`) for convenience; it changes with use, so compare it with the repo
@@ -319,6 +328,25 @@ threshold, slow) stays in `fana`.
   another wavelength's t0. TA and FLUPS stored their coefficients in opposite orders.
 - `ITOS_peak` overwrote data files in place. FLUPS files were t x wl, and both
   techniques transposed them by hand.
+
+## What 261204 showed (first day with the templates, new 1024 px detector)
+
+- Worked as designed: `ScanInspector` decisions pasted back, RMSD threshold used (4 files);
+  one t0 file (`s20`, 20 fs steps) applied by value to `s10` (200 fs) and `s30` (8 ps);
+  `Overlay` on the three outputs; per-file maps added in every copy (now in the template).
+- `Linear` failed with 100 and 50 repetitions (issue #3): `od` is now a list per file.
+- ITOS: the peak count error came before any plot, and the curve covered only the peak
+  range, so `interp_calibration` refused the full axis. Now `itos_peaks` (no error, for the
+  plot) then `itos_calibration` (the line on the whole axis). Offset ~24 nm, residuals up to
+  1.4 nm (250709: 2.3 nm). Bounds are needed on this day: without them a spurious peak at
+  the saturation edge (302 nm) gives equal counts but wrong pairs (2.9 nm residuals).
+- The linear files of the new setup are in OD, the scans in mOD; the lab will likely switch
+  the linears back to mOD. The template has the x1000 as a comment.
+- `band_integral` on data with masked rows (a scatter line) gave a wrong result: masked
+  points are now left out.
+- Paste-back was skipped for `Linear` and `T0Picker` (`t0_points = np.array([])`): "Run
+  all" would fail; the points survive in the t0 file's `[fit]`. The `T0Picker` printout is
+  32 rows of 17-digit pairs, long to paste.
 
 ## Next
 
@@ -379,10 +407,11 @@ Kept open:
 ## Open points
 
 - **Splitting `Linear`** into model and view: only if testing needs it.
+- **Shorter `T0Picker` printout** (e.g. 4 decimals), so pasting it back is easy (261204).
 - **Repair as a decision kind** (despiking: parameters and replaced positions,
   `out != data`), logged in the output header. Not implemented.
 - **Shift edge cases.** A sub-step shift by linear interpolation smears the rise with
-  coarse steps (8 ps). Zero padding stays plain numpy until it recurs.
+  coarse steps (8 ps; real case: 261204 `s30`, t0 span 1.9 ps). Zero padding stays plain numpy until it recurs.
 - **Scientific, for the users:**
   - despiking algorithm and threshold, and whether replaced values are masked
     instead;

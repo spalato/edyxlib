@@ -97,11 +97,12 @@ import logging; logging.basicConfig(level=logging.INFO)
 templates to start from: copy one into the day folder and set `data_dir = Path(".")`.
 
 - TA (250709), in `examples/TA/`, run in this order:
-  1. `ta_1_linear_itos`: linear spectra (`Linear`), ITOS wavelength calibration, spectra
-     saved on the calibrated axis.
-  2. `ta_2_processing`: scans on the calibrated axis, comparison (`Overlay`), rejection
-     (`ScanInspector`), average, t0 points (`T0Picker`), t0 fit and calibration file,
-     shift, save.
+  1. `ta_1_linear_itos`: linear spectra (`Linear`), ITOS peaks (plotted, also when the
+     counts differ), wavelength calibration on the whole axis, spectra saved on the
+     calibrated axis.
+  2. `ta_2_processing`: scans on the calibrated axis, comparison (`Overlay`, per-file
+     maps), rejection (`ScanInspector`), average, t0 points (`T0Picker`) or a t0 file of
+     another measurement, t0 fit and calibration file, shift, save.
 - FLUPS (260605), in `examples/FLUPS/`, run in this order:
   1. `flups_1_t0`: t0 runs of one dye, despiked, checked (`Overlay`, `ScanInspector`),
      averaged; band fits, t0 curve, calibration file.
