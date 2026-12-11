@@ -107,6 +107,7 @@ an ordinary `edyx` call or plain numpy.
 | `ScanInspector` | rejecting scan data: delay ranges in a file, whole files, wavelength rows; optional RMSD threshold | `rejections`, `threshold` | `masked()`, `mask` |
 | `T0Picker` | clicking t0 points, one wavelength row at a time (`tlim`, "Next after click") | `t0_points` | `points` |
 | `Linear` | linear spectra: repetitions (their number may differ between files), RMSD threshold (applied to all files at once), means | `threshold` | `mean_spectra` |
+| `ItosCalibrator` | ITOS wavelength calibration: peak picking (boxes), bounds and saturation level (draggable lines); recomputed at every change, calibrated spectrum shown when the counts match | `peaks`, `bounds`, `saturation` | `calibration` |
 
 - **Shape of a tool.** A small class, with one method per user action. These methods
   are tested without a browser. `show()` builds the widgets. The tool accepts earlier
@@ -128,14 +129,14 @@ an ordinary `edyx` call or plain numpy.
   `format_literal`.
 - **Legacy imports.** `pyspan.io`, `pyspan.utils` and `pyspan.itos` re-export the
   `edyx` functions, with a `FutureWarning`.
-- **Not interactive:** ITOS calibration (peaks, a plot, then the fit), the despike check (`plot_maps`),
-  scan subsets (plain code), downstream figures.
+- **Not interactive:** the despike check (`plot_maps`), scan subsets (plain code),
+  downstream figures.
 
 ## Calibrations
 
 | Experiment | Calibrations |
 | --- | --- |
-| TA | wavelength (ITOS, `itos_peaks` then `itos_calibration`), t0 (clicked points, fitted in the notebook) |
+| TA | wavelength (ITOS, `itos_peaks` then `itos_calibration`, chosen with `ItosCalibrator`), t0 (clicked points, fitted in the notebook) |
 | FLUPS | t0 (dye fits), PCF. The wavelength is calibrated by the hardware. |
 
 - **File.** One toml file per calibration, named `<date>_<kind>_<source>.toml`. It
@@ -297,9 +298,8 @@ threshold, slow) stays in `fana`.
 - The templates are in `pyspan/examples`; `edyx` has no example notebooks
   (2026-11-16). Converting the legacy calibration files: `edyx/README.md`.
 - `pyspan/examples/TA`, run in this order:
-  1. `ta_1_linear_itos`: `Linear`, the ITOS peaks and their plot (shown also when the
-     counts differ), the linear fit, the calibration file, spectra saved on the
-     calibrated axis.
+  1. `ta_1_linear_itos`: `Linear`, `ItosCalibrator` (peaks, bounds, saturation, the
+     linear fit), the calibration file, spectra saved on the calibrated axis.
   2. `ta_2_processing`: read, calibrate wl, `Overlay`, per-file maps, `ScanInspector`,
      average, pre-t0 subtraction, `T0Picker` (or a t0 file of another measurement), t0
      fit and calibration file, shift, save.

@@ -24,6 +24,7 @@ For development, from `pyspan/`: `uv sync`, `uv run pytest`, `uv run jupyter lab
 | `ScanInspector` | rejecting scan data (TA, FLUPS stacks), optional RMSD threshold | `rejections`, `threshold` |
 | `T0Picker` | clicking t0 points on kinetic traces | `t0_points` |
 | `Linear` | linear spectra: browse repetitions, RMSD threshold, mean spectra | `threshold` |
+| `ItosCalibrator` | ITOS wavelength calibration: peak picking, draggable bounds and saturation level, live calibrated spectrum | `peaks`, `bounds`, `saturation` |
 
 `Linear` applies its thresholds (default: mean + 3.5 std of the RMSD) to all files
 at once; set a large value to reject nothing. Pass the printed `threshold` back with
@@ -97,9 +98,8 @@ import logging; logging.basicConfig(level=logging.INFO)
 templates to start from: copy one into the day folder and set `data_dir = Path(".")`.
 
 - TA (250709), in `examples/TA/`, run in this order:
-  1. `ta_1_linear_itos`: linear spectra (`Linear`), ITOS peaks (plotted, also when the
-     counts differ), wavelength calibration on the whole axis, spectra saved on the
-     calibrated axis.
+  1. `ta_1_linear_itos`: linear spectra (`Linear`), wavelength calibration on the whole
+     axis (`ItosCalibrator`), spectra saved on the calibrated axis.
   2. `ta_2_processing`: scans on the calibrated axis, comparison (`Overlay`, per-file
      maps), rejection (`ScanInspector`), average, t0 points (`T0Picker`) or a t0 file of
      another measurement, t0 fit and calibration file, shift, save.
