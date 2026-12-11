@@ -21,12 +21,12 @@ def calc_rmsd(od):
 
     Parameters
     ---------
-    od : (L,M,N) np.ndarray
-        OD values for L files, M wavelength and N repetitions.
+    od : (..., M, N) np.ndarray
+        OD values for M wavelengths and N repetitions (one file, or L files).
 
     Returns
     -------
-    rmsd : (L, N) np.ndarray
+    rmsd : (..., N) np.ndarray
         Root-mean square difference of individual spectra vs the median for that file.
     """
     return rmsd_vs_median(od, axis=-1)
@@ -90,7 +90,7 @@ class Linear:
                                  "wavelengths x repetitions")
         if self.fnames and self.od and len(self.fnames) != len(self.od):
             raise ValueError(f"{len(self.fnames)} file names for {len(self.od)} files in od")
-        self.rmsd = [calc_rmsd(o.data[np.newaxis])[0] for o in self.od]
+        self.rmsd = [calc_rmsd(o.data) for o in self.od]
         logger.debug("od shapes: %r", [o.shape for o in self.od])
         if np.size(self.threshold) == 0:
             # reasonable default threshold
@@ -99,9 +99,6 @@ class Linear:
         self.threshold = np.broadcast_to(np.asarray(self.threshold, dtype=float), (L,)).copy()
         for o, r, thr in zip(self.od, self.rmsd, self.threshold):
             o.mask[:] = (r > thr)[np.newaxis, :]
-        # if self.autorun:
-        #     self.rmsd = calc_rmsd(self.od.data)
-        #     return self.plot()
 
     def plot(self, fig=None, ax=None):
         # Generate new figure and axes if required
@@ -171,7 +168,8 @@ class Linear:
     def _update(self, change=None, redraw_all=False):
         # get the file index
         fidx = self.file_select.index
-        if change and change.owner == self.file_select:
+        file_changed = change is not None and change.owner is self.file_select
+        if file_changed:
             # repetitions differ between files; may clamp idx, which calls _update again
             self.idx.max = self.od[fidx].shape[1] - 1
         # extra styling
@@ -188,7 +186,7 @@ class Linear:
         # update idx cursor in rmds plot
         self.rmsd_cursor.set_xdata([self.idx.value, self.idx.value])
         # update mean line, rmsd line, update threshold widget
-        if redraw_all or (change and (change.owner == self.file_select)):
+        if redraw_all or file_changed:
             self.mean_line.set_ydata(self.od[fidx].mean(axis=-1))
             self.rmsd_line.set_data(np.arange(self.rmsd[fidx].size), self.rmsd[fidx])
             self.autoscale()

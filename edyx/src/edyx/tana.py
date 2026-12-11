@@ -140,37 +140,35 @@ def itos_calibration(wl, observed, assigned):
 # ══════════════════════════  BAND INTEGRALS  ═══════════════════════════════
 
 def _band_simpson(wl, z, bounds, norm, weight=False):
-    """Simpson integral over `wl` within `bounds` (exclusive), per column of `z` (W, T),
-    or of one spectrum `z` (W,) (scalar out).
+    """Simpson integral over `wl` within `bounds` (exclusive), divided by `norm`.
 
-    The integral is divided by `norm`. `weight`: integrate `z / wl`. Masked points are left out, as if their rows were
-    removed; a column with fewer than 2 points left is masked, with NaN under the
-    mask. Plain in gives plain out.
+    Per column of `z` (W, T), or of one spectrum `z` (W,) (scalar out). `weight`:
+    integrate `z / wl`. Masked points are left out, as if their rows were removed;
+    a column with fewer than 2 points left is masked, with NaN under the mask.
+    Plain in gives plain out.
     """
     keep = between(wl, *bounds)
     x = wl[keep]
-    masked = np.ma.isMaskedArray(z)
-    y = z.compress(keep, axis=0) if masked else np.compress(keep, z, axis=0)
+    y = np.compress(keep, z, axis=0)  # keeps the mask
     one = y.ndim == 1
     if one:
         y = y[:, np.newaxis]
     if weight:
         y = y / x[:, np.newaxis]
-    if not masked:
+    if not np.ma.isMaskedArray(z):
         out = simpson(y, x=x, axis=0) / norm
         return out[0] if one else out
     data, mask = np.ma.getdata(y), np.ma.getmaskarray(y)
+    bad = np.count_nonzero(~mask, axis=0) < 2
     res = np.full(data.shape[1], np.nan)
-    bad = np.zeros(data.shape[1], dtype=bool)
-    if not mask.any():
-        res = simpson(data, x=x, axis=0)
-    else:
-        for j in range(data.shape[1]):
-            ok = ~mask[:, j]
-            if np.count_nonzero(ok) >= 2:
-                res[j] = simpson(data[ok, j], x=x[ok])
-            else:
-                bad[j] = True
+    # one simpson call per mask pattern, not per column
+    patterns, group = np.unique(mask, axis=1, return_inverse=True)
+    group = group.ravel()
+    for g, pattern in enumerate(patterns.T):
+        ok = ~pattern
+        if np.count_nonzero(ok) >= 2:
+            cols = group == g
+            res[cols] = simpson(data[ok][:, cols], x=x[ok], axis=0)
     res = res / norm
     if one:
         return np.ma.masked_array(res[0], mask=bad[0])

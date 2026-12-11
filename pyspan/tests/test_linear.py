@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
+from edyx.io import write_dat
 from pyspan import Linear
 
 L, M, N = 2, 50, 20
@@ -71,10 +72,8 @@ def test_print_decisions_round_trip(lin, capsys):
 
 
 def write_ab(path, wl, od):
-    """A linear `.dat` file as `read_ab_dat` reads it: a first row of repetition
-    indices, then wl and one column per repetition."""
-    first = np.r_[0, np.arange(od.shape[1])]
-    np.savetxt(path, np.vstack([first, np.column_stack([wl, od])]))
+    """A linear `.dat` file: the TA layout, repetitions in place of delays."""
+    write_dat(path, np.arange(od.shape[1]), wl, od)
 
 
 def test_from_files_forwards_threshold(tmp_path):

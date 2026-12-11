@@ -705,7 +705,7 @@ wheels = [
 
 [[package]]
 name = "edyx"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "../edyx" }
 dependencies = [
     { name = "lmfit" },
