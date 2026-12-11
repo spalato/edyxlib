@@ -158,4 +158,4 @@ def test_calibrated_spectrum_in_view(itos):
     lo, hi = calib.ax.get_xlim()
     assert lo <= min(wl.min(), y.min()) and hi >= max(wl.max(), y.max())
     calib.set_peaks(height=None)  # 6 vs 7 peaks
-    np.testing.assert_allclose(calib.ax.get_xlim(), (wl.min(), wl.max()))
+    np.testing.assert_allclose(calib.ax.get_xlim(), (wl.min() - 10, wl.max() + 10))

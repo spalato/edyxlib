@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 PEAK_KEYS = ("width", "prominence", "height", "distance")
 PICK_PX = 8  # a press this close to a line (in pixels) grabs it
 SATURATION_MARGIN = 20  # mOD above the maximum: where the line sits with no level
+WL_MARGIN = 10  # nm of free space on each side of the x range
+COLORS = {"meas": "C0", "ref": "k", "cal": "C1"}  # measured, reference, calibrated
 
 
 def _number(text):
@@ -34,7 +36,7 @@ class ItosCalibrator:
     match. The plot shows the measured spectrum (on the measured axis), the reference
     and their peaks, the bounds (vertical lines) and the saturation level (horizontal
     line), all draggable, and, when the calibration succeeds, the measured spectrum on
-    the calibrated axis (green). The box under the figure holds the latest status.
+    the calibrated axis (orange). The box under the figure holds the latest status.
 
     Parameters
     ----------
@@ -83,21 +85,21 @@ class ItosCalibrator:
         with plt.ioff():
             self.fig, self.ax = plt.subplots(figsize=(7, 3.5), layout="constrained")
         ax = self.ax
-        ax.plot(self.wl, self.itos, lw=0.8, color="0.7", label="measured, left out")
-        (self._meas,) = ax.plot(self.wl, self.itos, lw=0.8, color="C0",
+        ax.plot(self.wl, self.itos, lw=0.8, color="0.7", label="excluded")
+        (self._meas,) = ax.plot(self.wl, self.itos, lw=0.8, color=COLORS["meas"],
                                 label="measured")
-        ax.plot(*self.ref, lw=0.5, color="black", label="reference", zorder=10)
-        (self._obs_pts,) = ax.plot([], [], "+", color="C0", ms=9, mew=1.5)
-        (self._ref_pts,) = ax.plot([], [], "x", color="k", ms=7, mew=1.5, zorder=11)
+        ax.plot(*self.ref, lw=0.5, color=COLORS["ref"], label="reference", zorder=10)
+        (self._obs_pts,) = ax.plot([], [], "+", color=COLORS["meas"], ms=9, mew=1.5)
+        (self._ref_pts,) = ax.plot([], [], "x", color=COLORS["ref"], ms=7, mew=1.5,
+                                   zorder=11)
         lo, hi = self._bounds_shown()
-        self._lo = ax.axvline(lo, color="k", lw=1, ls=":")
-        self._hi = ax.axvline(hi, color="k", lw=1, ls=":")
-        self._sat = ax.axhline(self._saturation_shown(), color="0.3", lw=1, ls="--")
-        ax.set_xlim(self.wl.min(), self.wl.max())
+        self._lo = ax.axvline(lo, color="tab:grey", lw=1, ls="-")
+        self._hi = ax.axvline(hi, color="tab:grey", lw=1, ls="-")
+        self._sat = ax.axhline(self._saturation_shown(), color="tab:red", lw=0.5, ls="-")
         ax.set_xlabel("wavelength / nm")
         ax.set_ylabel("A / mOD")
-        (self._cal_meas,) = ax.plot([], [], lw=0.8, color="tab:green",
-                                    label="measured (calibrated)")
+        (self._cal_meas,) = ax.plot([], [], lw=0.8, color=COLORS["cal"],
+                                    label="calibrated")
         ax.legend(fontsize=8, loc="upper left")
         self._update()
 
@@ -201,7 +203,8 @@ class ItosCalibrator:
                   for o, a, r in zip(self.observed, self.assigned, res)]
         lines.append(f"wl = {coef[0]:.4f} + {coef[1]:.6f} * wl_raw")
         lines.append(f"max |residual| = {np.max(np.abs(res)):.2f} nm")
-        title = f"calibrated: {self.observed.size} pairs, max |residual| {np.max(np.abs(res)):.2f} nm"
+        title = (f"calibrated: {self.observed.size} pairs, "
+                 f"max |residual| {np.max(np.abs(res)):.2f} nm")
         return "\n".join(lines), title
 
     def _redraw(self, clipped, title):
@@ -219,7 +222,7 @@ class ItosCalibrator:
             lo, hi = min(lo, y.min()), max(hi, y.max())  # both axes in view
         else:
             self._cal_meas.set_data([], [])
-        self.ax.set_xlim(lo, hi)
+        self.ax.set_xlim(lo - WL_MARGIN, hi + WL_MARGIN)
         self.ax.set_title(title, fontsize=10)
         self._show_status()
         self.fig.canvas.draw_idle()
