@@ -15,4 +15,5 @@ The lab's outputs, for checks:
 - `s01_ab_250709.dat`: the sample spectrum, rewritten onto the calibrated axis by
   `ITOS_peak.ipynb`, for the check in `ta_1_linear_itos`.
 - `250709_wl_corr.txt`: the wavelength calibration (`ITOS_peak.ipynb`; `wl_corr.txt` in
-  the lab folder), for the check of `tana.itos_calibration`.
+  the lab folder), for the check of `tana.itos_calibration`: the same peaks, within
+  0.3 nm, since `itos_peaks` regrids the reference onto the measured spacing.

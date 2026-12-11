@@ -33,30 +33,75 @@ def load_itos_spectrum(fname = __REF_FNAME):
     return wl, spectrum
 
 
-def itos_calibration(wl, itos, ref=None, **find_peaks_kw):
+def itos_peaks(wl, itos, bounds=None, ref=None, **find_peaks_kw):
     """
-    Wavelength calibration from a measured ITOS spectrum.
+    Peaks of a measured ITOS spectrum and of the reference, for `itos_calibration`.
 
     The same peak picking (`scipy.signal.find_peaks` with `find_peaks_kw`) is applied
-    to the measured and the reference spectra, over their common wavelength range.
-    Peaks are paired in order, and the reference wavelengths are fitted linearly
-    against the measured ones.
+    to both spectra, within `bounds` and the range common to both axes. A different
+    count is not an error here: plot both spectra with their peaks to choose the
+    parameters, then pass the peaks to `itos_calibration`.
 
     Parameters
     ----------
     wl : (W,) array
         Measured wavelength axis, ascending, in nm.
     itos : (W,) array
-        Measured ITOS absorbance spectrum, in mOD.
+        Measured ITOS absorbance spectrum, in mOD. NaN (or masked) points are never
+        peaks, e.g. a saturated region set to NaN by the user.
+    bounds : (lo, hi), optional
+        Search range in nm, exclusive, applied to both spectra (on their own axes).
+        Default: the range common to the measured and reference axes.
     ref : ((N,) array, (N,) array), optional
         Reference wavelengths and spectrum (mOD). Default: `load_itos_spectrum()`.
     **find_peaks_kw
         Peak picking parameters, e.g. `width=4, prominence=40, height=200`
-        (scientific choice). Distances and widths are in samples, not nm: the
-        reference (1 nm steps) and the measured axis (about 0.8 nm) differ, so the
-        same values select slightly differently in nm. Equal peak counts do not
-        guarantee the right pairs: check the peaks on a plot of both spectra, and
-        `fit["points"]`.
+        (scientific choice). Distances and widths are in samples of `wl`: the
+        reference (1 nm steps) is first interpolated onto the spacing of `wl`, so the
+        same values select alike in both spectra. The reference peaks are then on
+        that grid (on 250709, 0.24 nm from peaks on the 1 nm samples).
+
+    Returns
+    -------
+    observed : (P,) array
+        Peak wavelengths in the measured spectrum, on the measured axis.
+    assigned : (Q,) array
+        Peak wavelengths in the reference spectrum.
+    """
+    from scipy.signal import find_peaks  # here: scipy.signal is slow to import
+
+    wl = np.asarray(wl, dtype=float)
+    itos = np.ma.filled(np.ma.asarray(itos, dtype=float), np.nan)
+    wl_ref, spec_ref = load_itos_spectrum() if ref is None else ref
+    # regrid the reference on the spacing of wl
+    dwl = wl[1] - wl[0]
+    wl_ref_ = np.arange(wl_ref[0], wl_ref[-1] + dwl, dwl)
+    spec_ref = np.interp(wl_ref_, wl_ref, spec_ref)
+    wl_ref = wl_ref_
+    lo, hi = max(wl.min(), wl_ref.min()), min(wl.max(), wl_ref.max())
+    if bounds is not None:
+        lo, hi = max(lo, bounds[0]), min(hi, bounds[1])
+    m, r = between(wl, lo, hi), between(wl_ref, lo, hi)
+    observed = wl[m][find_peaks(itos[m], **find_peaks_kw)[0]]
+    assigned = wl_ref[r][find_peaks(spec_ref[r], **find_peaks_kw)[0]]
+    return observed, assigned
+
+
+def itos_calibration(wl, observed, assigned):
+    """
+    Linear wavelength calibration from paired ITOS peaks.
+
+    Peaks are paired in order (see `itos_peaks`) and the reference wavelengths are
+    fitted linearly against the measured ones. The curve covers the whole measured
+    axis `wl`, whatever range the peaks came from.
+
+    Parameters
+    ----------
+    wl : (W,) array
+        Measured wavelength axis, in nm: where the curve is sampled.
+    observed, assigned : (P,) arrays
+        Measured and reference peak wavelengths, from `itos_peaks`. Equal counts do
+        not guarantee the right pairs: check them on a plot, and the residuals.
 
     Returns
     -------
@@ -68,32 +113,21 @@ def itos_calibration(wl, itos, ref=None, **find_peaks_kw):
     Raises
     ------
     ValueError
-        If the two spectra have different numbers of peaks, or fewer than 2.
+        If the peak counts differ, or are below 2.
     """
-    from scipy.signal import find_peaks  # here: scipy.signal is slow to import
-
     wl = np.asarray(wl, dtype=float)
-    itos = np.asarray(itos, dtype=float)
-    wl_ref, spec_ref = load_itos_spectrum() if ref is None else ref
-    # regrid wl_ref on the same spacing as wl
-    dwl = wl[1]-wl[0]
-    wl_ref_ = np.arange(wl_ref[0], wl_ref[-1]+dwl, dwl)
-    spec_ref = np.interp(wl_ref_, wl_ref, spec_ref)
-    wl_ref = wl_ref_
-    lo, hi = max(wl.min(), wl_ref.min()), min(wl.max(), wl_ref.max())
-    m, r = between(wl, lo, hi), between(wl_ref, lo, hi)
-    observed = wl[m][find_peaks(itos[m], **find_peaks_kw)[0]]
-    assigned = wl_ref[r][find_peaks(spec_ref[r], **find_peaks_kw)[0]]
+    observed = np.asarray(observed, dtype=float)
+    assigned = np.asarray(assigned, dtype=float)
     if observed.size != assigned.size:
         raise ValueError(
             f"{observed.size} peaks in the measured spectrum, at {np.round(observed, 1)}, "
             f"and {assigned.size} in the reference, at {np.round(assigned, 1)}: "
-            "change the peak picking parameters"
+            "change the peak picking parameters or bounds of itos_peaks"
         )
     if observed.size < 2:
         raise ValueError(
             f"{observed.size} peak(s) found, a linear fit needs at least 2: "
-            "change the peak picking parameters"
+            "change the peak picking parameters or bounds of itos_peaks"
         )
     pol = Polynomial.fit(observed, assigned, 1).convert()
     return {
@@ -105,7 +139,31 @@ def itos_calibration(wl, itos, ref=None, **find_peaks_kw):
 
 # ══════════════════════════  BAND INTEGRALS  ═══════════════════════════════
 
-def band_integral(wl, da, bounds):  
+def _band_simpson(wl, z, bounds, weight=False):
+    """Simpson integral over `wl` within `bounds` (exclusive), per column of `z` (W, T).
+
+    Masked points are left out, as if their rows were removed; a column with fewer
+    than 2 points left is masked. Plain in gives plain out.
+    """
+    keep = between(wl, *bounds)
+    x = wl[keep]
+    y = z.compress(keep, axis=0) if np.ma.isMaskedArray(z) else np.compress(keep, z, axis=0)
+    if weight:
+        y = y / x[:, np.newaxis]
+    if not np.ma.isMaskedArray(y):
+        return simpson(y, x=x, axis=0)
+    data, mask = np.ma.getdata(y), np.ma.getmaskarray(y)
+    if not mask.any():
+        return np.ma.asarray(simpson(data, x=x, axis=0))
+    out = np.ma.masked_all(data.shape[1:])
+    for j in range(data.shape[1]):
+        ok = ~mask[:, j]
+        if np.count_nonzero(ok) >= 2:
+            out[j] = simpson(data[ok, j], x=x[ok])
+    return out
+
+
+def band_integral(wl, da, bounds):
     """Compute band integral weighted by 1/λ.
 
     Computes the band integral I of signal DA over interval λ₁, λ₂,
@@ -118,26 +176,18 @@ def band_integral(wl, da, bounds):
     ----------
     wl : (N,) ndarray
         Spectral axis
-    da : (N, M) ndarray
-        TA signal.
+    da : (N, M) ndarray or masked array
+        TA signal. Masked points are left out of the integral, as if their rows
+        were removed; a delay with fewer than 2 points left in the band is masked.
     bounds: (λ₁, λ₂) 2-tuple
         Bounds of the integral.
 
     Returns
     -------
-    I : (M,) np.ndarray
-        Band integral.
-
-    Notes
-    -----
-    Currently sums over first axis (should be last for better efficiency).
+    I : (M,) np.ndarray or masked array
+        Band integral (masked in gives masked out).
     """
-    AXIS = 0
-    to_keep = between(wl, *bounds)
-    wl_c = wl.compress(to_keep)
-    z_c = da.compress(to_keep, axis=AXIS)
-    itr = simpson(z_c / wl_c[:, np.newaxis], x=wl_c, axis=AXIS)
-    return itr / np.log(bounds[1] / bounds[0])
+    return _band_simpson(wl, da, bounds, weight=True) / np.log(bounds[1] / bounds[0])
 
 
 def band_average(wl, z, bounds):
@@ -149,24 +199,17 @@ def band_average(wl, z, bounds):
     ----------
     wl : (N,) ndarray
         Spectral axis
-    z : (N, M) ndarray
-        TA signal.
+    z : (N, M) ndarray or masked array
+        TA signal. Masked points are left out, as in `band_integral`.
     bounds: (lo, hi) 2-tuple
         Bounds of the integral.
 
     Returns
     -------
-    I : (M,) np.ndarray
-        Band average.
-
-    Currently sums over first axis (should be last for better efficiency).
+    I : (M,) np.ndarray or masked array
+        Band average (masked in gives masked out).
     """
-    AXIS = 0
-    to_keep = between(wl, *bounds)
-    wl_c = wl.compress(to_keep)
-    z_c = z.compress(to_keep, axis=AXIS)
-    itr = simpson(z_c, x=wl_c, axis=AXIS)
-    return itr / (bounds[1] - bounds[0])
+    return _band_simpson(wl, z, bounds) / (bounds[1] - bounds[0])
 
 
 # ══════════════════════════  TRACE PROCESSING  ═════════════════════════════
