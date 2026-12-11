@@ -27,11 +27,6 @@ def _number(text):
         return float(text)
 
 
-def _first(values):
-    """First value of a line's x or y data, as a float."""
-    return float(np.asarray(values)[0])
-
-
 class ItosCalibrator:
     """Choose the ITOS peak picking, bounds and saturation level, with live feedback.
 
@@ -201,14 +196,14 @@ class ItosCalibrator:
         except (TypeError, ValueError) as e:  # invalid find_peaks parameters
             return f"peak picking failed: {e}", "peak picking failed"
         try:
-            self._cal = cal = itos_calibration(self.wl, self.observed, self.assigned)
+            self._cal = itos_calibration(self.wl, self.observed, self.assigned)
         except ValueError as e:
             n, m = self.observed.size, self.assigned.size
             return str(e), f"{n} vs {m} peaks: no calibration"
-        return self._success_text(cal)
+        return self._success_text()
 
-    def _success_text(self, cal):
-        coef = cal["fit"]["coef"]
+    def _success_text(self):
+        coef = self._cal["fit"]["coef"]
         res = self.assigned - (coef[0] + coef[1] * self.observed)
         rmax = np.max(np.abs(res))
         lines = [f"{self.observed.size} pairs: measured -> reference, residual / nm"]
@@ -227,7 +222,7 @@ class ItosCalibrator:
         self._lo.set_xdata([lo, lo])
         self._hi.set_xdata([hi, hi])
         self._sat.set_ydata([self._saturation_shown()] * 2)
-        if self._cal is not None:
+        if self.ok:
             y = self._cal["y"]
             self._cal_meas.set_data(y, clipped)
             self._widen_x(y.min(), y.max())
@@ -259,10 +254,9 @@ class ItosCalibrator:
     def _pick(self, event):
         """Name of the line within PICK_PX pixels of the press, or None."""
         trans = self.ax.transData
-        dist = [(abs(event.x - trans.transform((_first(line.get_xdata()), 0))[0]), name)
+        dist = [(abs(event.x - trans.transform((line.get_xdata()[0], 0))[0]), name)
                 for name, line in (("lo", self._lo), ("hi", self._hi))]
-        dist.append((abs(event.y - trans.transform((0, _first(self._sat.get_ydata())))[1]),
-                     "sat"))
+        dist.append((abs(event.y - trans.transform((0, self._sat.get_ydata()[0]))[1]), "sat"))
         d, name = min(dist)
         return name if d <= PICK_PX else None
 
@@ -283,12 +277,12 @@ class ItosCalibrator:
             line.set_xdata([event.xdata] * 2)
         self.fig.canvas.draw_idle()
 
-    def _on_release(self, _):  # the event is not needed
+    def _on_release(self, event):
         name, self._drag = self._drag, None
         if name == "sat":
-            self.set_saturation(_first(self._sat.get_ydata()))
+            self.set_saturation(self._sat.get_ydata()[0])
         elif name is not None:
-            self.set_bounds((_first(self._lo.get_xdata()), _first(self._hi.get_xdata())))
+            self.set_bounds((self._lo.get_xdata()[0], self._hi.get_xdata()[0]))
 
     def show(self):
         """Build the controls and return a `VBox`."""
